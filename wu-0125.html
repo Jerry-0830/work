@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>浪花鲜选｜水产海鲜主题商城</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+
+  <div class="topbar">
+    <div class="brand">浪花鲜选 <small>SEAFOOD MARKET</small></div>
+    <div class="top-note">水产海鲜主题 · 学号末位 5</div>
+    <a class="cart-link" href="#cartArea">购物车 <b id="cartCount">0</b></a>
+  </div>
+
+  <div class="hero">
+    <div>
+      <p class="eyebrow">ONLINE SEAFOOD MARKET</p>
+      <h1>欢迎来到浪花鲜选</h1>
+      <p class="hero-text">当日到港、冰鲜直达，三款海货与两个时段的专属优惠，一眼看清。</p>
+      <a class="hero-link" href="#goodsArea">开始选购</a>
+    </div>
+    <div class="hero-icon">🦐</div>
+  </div>
+
+  <div class="clock-order-grid">
+
+    <div class="panel clock-panel">
+      <p class="eyebrow">CURRENT TIME</p>
+      <h2>现在几点？</h2>
+      <div class="clock" id="clockFace"></div>
+      <div class="digital" id="digitalTime">--:--:--</div>
+      <div class="date" id="dateText">正在读取本机时间…</div>
+      <div class="time-rule" id="timeTip">正在判断优惠时段…</div>
+    </div>
+
+    <div class="panel order-panel" id="cartArea">
+      <p class="eyebrow">ORDER SUMMARY</p>
+      <h2>我的购物车</h2>
+      <div class="cart-items" id="cartItems">还没有选择商品。</div>
+      <div class="summary">
+        <div><p>商品总额</p><b id="goodsTotal">¥0.00</b></div>
+        <div><p>配送费用</p><b id="deliveryFee">¥0.00</b></div>
+        <div><p>金额优惠</p><b id="amountOffText">-¥0.00</b></div>
+        <div><p>时间优惠</p><b id="timeOffText">-¥0.00</b></div>
+        <div class="pay-total"><p>最终应付</p><b id="finalTotal">¥0.00</b></div>
+      </div>
+      <div class="message" id="tierTip">加入商品后自动计算配送费与优惠。</div>
+      <input type="button" class="checkout-btn" value="确认结算" id="checkoutBtn">
+      <div class="message" id="checkoutMsg"></div>
+    </div>
+
+  </div>
+
+  <div class="goods-heading" id="goodsArea">
+    <div>
+      <h2>本店精选海鲜</h2>
+      <p>三款商品由脚本按数组渲染：前两件用 Emoji，第三件用 images 文件夹里的实拍图。</p>
+    </div>
+  </div>
+  <div class="goods-grid" id="goodsGrid"></div>
+
+  <div class="rules panel">
+    <h2>本店优惠规则</h2>
+    <div class="rules-grid">
+      <div><b>金额优惠（统一规则）</b><p id="amountRuleText"></p></div>
+      <div><b>时间优惠（学号末位 5）</b><p id="timeRuleText"></p></div>
+      <div><b>结算说明</b><p>最终应付＝商品总额＋配送费－金额优惠－时间优惠，两种优惠可同时生效。</p></div>
+    </div>
+    <p class="note">本页面仅为课堂模拟，不涉及真实交易或支付。</p>
+  </div>
+
+  <div class="footer">浪花鲜选 · 学号末位 5（水产海鲜）· 个性化线上商城作业</div>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   1. 店铺数据：学号末位 5 → 水产海鲜主题
+   ============================================================ */
+const SHOP_NAME = "浪花鲜选";
+
+// 商品数组：用数组 + 循环渲染页面，改这里就能换商品
+const PRODUCTS = [
+  { icon: "🦐", name: "厄瓜多尔白虾", desc: "虾肉紧实 · 白灼即鲜", price: 38.8 },
+  { icon: "🦀", name: "阳澄湖大闸蟹", desc: "膏黄丰腴 · 当季现捞", price: 68.0 },
+  { image: "images/product3.jpg", name: "挪威三文鱼刺身", desc: "冰鲜空运 · 油脂细腻", price: 58.0 }
+];
+
+// 统一金额规则
+const MONEY_RULE = { freeLine: 59, shipLine: 99, shipFee: 6, cut: 10 };
+
+// 学号末位 5 的两个时间优惠时段（单位：当天第几分钟，左闭右开）
+const TIME_RULES = [
+  { label: "午市", begin: 10 * 60, end: 12 * 60, cut: 5 },
+  { label: "晚市", begin: 18 * 60, end: 20 * 60, cut: 4 }
+];
+
+/* ============================================================
+   2. 购物车状态：用对象保存“下标 → 数量”，比数组更能体现增减
+   ============================================================ */
+let cart = {};
+
+const $ = id => document.getElementById(id);
+const yuan = n => "¥" + n.toFixed(2);
+
+/* ============================================================
+   3. 页面渲染
+   ============================================================ */
+function renderClockFace() {
+  // 刻度数字用循环生成，样式位置来自 style.css 的 .n1 ~ .n12
+  let html = "";
+  for (let i = 1; i <= 12; i++) {
+    html += '<i class="num n' + i + '">' + i + "</i>";
+  }
+  html += '<i class="hand hour" id="hourHand"></i>' +
+          '<i class="hand minute" id="minuteHand"></i>' +
+          '<i class="hand second" id="secondHand"></i>' +
+          '<i class="pin"></i>';
+  $("clockFace").innerHTML = html;
+}
+
+function renderGoods() {
+  let html = "";
+  for (let i = 0; i < PRODUCTS.length; i++) {
+    const item = PRODUCTS[i];
+    // 有 image 字段用外部图片，否则用 Emoji
+    const picture = item.image
+      ? '<img src="' + item.image + '" alt="' + item.name + '">'
+      : '<span class="emoji-product">' + item.icon + "</span>";
+    html += '<div class="goods-card">' +
+              '<div class="goods-picture">' + picture +
+                "<i>精选商品 0" + (i + 1) + "</i>" +
+              "</div>" +
+              "<h3>" + item.name + "</h3>" +
+              '<p class="goods-desc">' + item.desc + "</p>" +
+              '<div class="goods-price">¥<span>' + item.price.toFixed(2) + "</span></div>" +
+              '<input type="button" value="加入购物车" data-add="' + i + '">' +
+            "</div>";
+  }
+  $("goodsGrid").innerHTML = html;
+}
+
+function renderRules() {
+  $("amountRuleText").textContent =
+    "不满 " + MONEY_RULE.freeLine + " 元按原价结算且不收配送费；" +
+    MONEY_RULE.freeLine + " 元至不足 " + MONEY_RULE.shipLine + " 元加收 " +
+    MONEY_RULE.shipFee + " 元配送费；" + MONEY_RULE.shipLine + " 元及以上立减 " +
+    MONEY_RULE.cut + " 元并免配送费。";
+  $("timeRuleText").textContent = TIME_RULES
+    .map(w => w.label + " " + hhmm(w.begin) + "–" + hhmm(w.end) + " 立减 " + w.cut + " 元")
+    .join("；") + "。";
+}
+
+function hhmm(minutes) {
+  const h = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const m = String(minutes % 60).padStart(2, "0");
+  return h + ":" + m;
+}
+
+/* ============================================================
+   4. 购物车操作：加入、移除，都只改数据，再统一重绘
+   ============================================================ */
+function addOne(index) {
+  cart[index] = (cart[index] || 0) + 1;
+  renderCart();
+}
+
+function removeOne(index) {
+  if (cart[index] > 1) {
+    cart[index] = cart[index] - 1;
+  } else {
+    delete cart[index];   // 数量归零就从购物车里删掉
+  }
+  renderCart();
+}
+
+function clearCart() {
+  cart = {};
+  $("checkoutMsg").textContent = "";
+  renderCart();
+}
+
+function cartRows() {
+  return Object.keys(cart).map(Number);   // 取了哪些商品的下标
+}
+
+function renderCart() {
+  const keys = cartRows();
+  let html = "";
+  let count = 0;
+
+  for (const i of keys) {
+    const qty = cart[i];
+    const item = PRODUCTS[i];
+    const sub = Math.round(item.price * qty * 100) / 100;   // 小计，避免浮点误差
+    count += qty;
+    html += "<div class='cart-row'>" +
+              "<p>" + item.name + " × " + qty + "</p>" +
+              "<b>" + yuan(sub) + "</b>" +
+              "<input type='button' value='移除1件' data-remove='" + i + "'>" +
+            "</div>";
+  }
+
+  if (count > 0) {
+    html += "<div class='cart-row'><p>共 " + count + " 件</p><b></b>" +
+            "<input type='button' value='清空' id='clearBtn'></div>";
+  } else {
+    html = "还没有选择商品，先从下面的货架挑几样吧。";
+  }
+
+  $("cartItems").innerHTML = html;
+  $("cartCount").textContent = count;
+  renderOrder();
+}
+
+/* ============================================================
+   5. 金额计算：商品总额 → 配送费 / 金额优惠 → 时间优惠 → 应付
+   ============================================================ */
+function nowMinutes(date) {
+  return date.getHours() * 60 + date.getMinutes();
+}
+
+function activeWindow(minutes) {
+  for (const w of TIME_RULES) {
+    if (minutes >= w.begin && minutes < w.end) {
+      return w;
+    }
+  }
+  return null;   // 都不在时段内
+}
+
+function timeCut(minutes) {
+  const w = activeWindow(minutes);
+  return w ? w.cut : 0;
+}
+
+// 把“算钱”收在一个函数里，页面显示和结算都复用它，避免两处算法不一致
+function calcOrder() {
+  let total = 0;
+  let count = 0;
+  for (const i of cartRows()) {
+    total += PRODUCTS[i].price * cart[i];
+    count += cart[i];
+  }
+  total = Math.round(total * 100) / 100;
+
+  // 金额规则：三段 if / else if / else
+  let delivery = 0;
+  let amountOff = 0;
+  if (total <= 0) {
+    delivery = 0;
+    amountOff = 0;
+  } else if (total < MONEY_RULE.freeLine) {
+    delivery = 0;
+    amountOff = 0;
+  } else if (total < MONEY_RULE.shipLine) {
+    delivery = MONEY_RULE.shipFee;
+    amountOff = 0;
+  } else {
+    delivery = 0;
+    amountOff = MONEY_RULE.cut;
+  }
+
+  const off = total > 0 ? timeCut(nowMinutes(new Date())) : 0;   // 空车不产生时间优惠
+  const payable = Math.max(0, total + delivery - amountOff - off);
+
+  return { total: total, count: count, delivery: delivery, amountOff: amountOff, timeOff: off, payable: payable };
+}
+
+function renderOrder() {
+  const order = calcOrder();
+  $("goodsTotal").textContent = yuan(order.total);
+  $("deliveryFee").textContent = yuan(order.delivery);
+  $("amountOffText").textContent = "-" + yuan(order.amountOff);
+  $("timeOffText").textContent = "-" + yuan(order.timeOff);
+  $("finalTotal").textContent = yuan(order.payable);
+  $("tierTip").textContent = tierText(order.total, order.count);
+}
+
+// 提示“离下一个优惠档还差多少”
+function tierText(total, count) {
+  if (count === 0) {
+    return "加入商品后自动计算配送费与优惠。";
+  }
+  if (total < MONEY_RULE.freeLine) {
+    return "免配送费，再买 " + yuan(MONEY_RULE.freeLine - total) + " 就进入下一档。";
+  }
+  if (total < MONEY_RULE.shipLine) {
+    return "已加收 " + MONEY_RULE.shipFee + " 元配送费，再买 " +
+           yuan(MONEY_RULE.shipLine - total) + " 可立减 " + MONEY_RULE.cut + " 元并免配送费。";
+  }
+  return "已享 " + MONEY_RULE.shipLine + " 元档：立减 " + MONEY_RULE.cut + " 元并免配送费。";
+}
+
+/* ============================================================
+   6. 时钟与时段提示：Date 取本机时间，setInterval 每秒刷新
+   ============================================================ */
+function tick() {
+  const now = new Date();
+  const h = now.getHours();
+  const m = now.getMinutes();
+  const s = now.getSeconds();
+  const week = ["日", "一", "二", "三", "四", "五", "六"][now.getDay()];
+
+  $("digitalTime").textContent =
+    String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  $("dateText").textContent =
+    now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日 星期" + week;
+
+  // 时针、分针、秒针角度
+  $("hourHand").style.transform = "translateX(-50%) rotate(" + ((h % 12) * 30 + m * 0.5) + "deg)";
+  $("minuteHand").style.transform = "translateX(-50%) rotate(" + (m * 6 + s * 0.1) + "deg)";
+  $("secondHand").style.transform = "translateX(-50%) rotate(" + (s * 6) + "deg)";
+
+  $("timeTip").textContent = timeTipText(h * 60 + m);
+  renderOrder();   // 时间变了，时间优惠可能跟着变，顺手刷新金额
+}
+
+function timeTipText(minutes) {
+  const w = activeWindow(minutes);
+  if (w) {
+    return w.label + "优惠中：立减 " + w.cut + " 元，还剩 " + (w.end - minutes) + " 分钟";
+  }
+  // 找今天还没开始的下一个时段
+  let next = null;
+  for (const item of TIME_RULES) {
+    if (item.begin > minutes && (next === null || item.begin < next.begin)) {
+      next = item;
+    }
+  }
+  if (next === null) {
+    return "今日时段优惠已结束，明天 " + hhmm(TIME_RULES[0].begin) + " 再来";
+  }
+  return "当前无时间优惠，距" + next.label + "开始还有 " + (next.begin - minutes) + " 分钟";
+}
+
+/* ============================================================
+   7. 事件绑定：用事件委托，而不是在每个按钮上写 onclick
+   ============================================================ */
+$("goodsGrid").addEventListener("click", function (e) {
+  const btn = e.target;
+  if (btn.dataset && btn.dataset.add !== undefined) {
+    addOne(Number(btn.dataset.add));
+  }
+});
+
+$("cartItems").addEventListener("click", function (e) {
+  const btn = e.target;
+  if (btn.dataset && btn.dataset.remove !== undefined) {
+    removeOne(Number(btn.dataset.remove));
+  }
+  if (btn.id === "clearBtn") {
+    clearCart();
+  }
+});
+
+$("checkoutBtn").addEventListener("click", function () {
+  const order = calcOrder();
+  if (order.count === 0) {
+    $("checkoutMsg").textContent = "购物车是空的，先挑几样海鲜吧。";
+    return;
+  }
+  let text = "订单已生成（课堂模拟）：共 " + order.count + " 件，应付 " + yuan(order.payable);
+  if (order.timeOff > 0) {
+    text += "，已含时段优惠 " + order.timeOff + " 元";
+  }
+  $("checkoutMsg").textContent = text + "。";
+});
+
+/* ============================================================
+   8. 初始化
+   ============================================================ */
+renderClockFace();
+renderGoods();
+renderRules();
+renderCart();
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
